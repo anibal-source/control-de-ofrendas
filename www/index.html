@@ -46,20 +46,18 @@ venta:['Venta',1,'V'],diezmov:['Diezmo de ventas',0,'V'],siv:['Saldo inicial',1,
 extra:['Ofrenda extraoficial',1,'G'],promesa:['Promesa',1,'G'],gasto:['Gasto',0,'G'],deuda:['Pago de deudas y otros',0,'G'],sig:['Saldo inicial',1,'G'],tsA:['Traslado enviado',0,'A'],trA:['Traslado recibido',1,'A'],tsV:['Traslado enviado',0,'V'],trV:['Traslado recibido',1,'V'],tsG:['Traslado enviado',0,'G'],trG:['Traslado recibido',1,'G']};
 var CN={A:'Caja de ofrendas del día',V:'Caja de ventas',G:'Caja general'},CC={A:'#2e7d32',V:'#d98200',G:'#3f6fb5'},CS={A:'Ofrendas',V:'Ventas',G:'General'};
 var KEY='control_ofrendas_v1',D=[],view='inicio',mes=today().slice(0,7),pend=null,ft='',PCT=10,ty='ofrenda',editId=null;
-var USERS=[],CURRENT_USER=null,CLOSES=[];
-try{USERS=JSON.parse(localStorage.getItem('ofr_users')||'[]')}catch(e){USERS=[]}
+var CLOSES=[];
+try{var oldUsers=JSON.parse(localStorage.getItem('ofr_users')||'[]');var oldAdmin=oldUsers.find(function(u){return u.role==='admin'&&u.pin});if(!localStorage.getItem('ofr_pin')&&oldAdmin)localStorage.setItem('ofr_pin',oldAdmin.pin);localStorage.removeItem('ofr_users')}catch(e){localStorage.removeItem('ofr_users')}
 try{CLOSES=JSON.parse(localStorage.getItem('ofr_closes')||'[]')}catch(e){CLOSES=[]}
 try{D=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){D=[]}
 try{var savedPct=localStorage.getItem('ofr_pct');PCT=savedPct===null?10:Number(savedPct);if(!isFinite(PCT)||PCT<0||PCT>100)PCT=10}catch(e){}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(D));localStorage.setItem('ofr_pct',PCT);localStorage.setItem('ofr_users',JSON.stringify(USERS));localStorage.setItem('ofr_closes',JSON.stringify(CLOSES))}catch(e){toast('No se pudo guardar en el teléfono')}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(D));localStorage.setItem('ofr_pct',PCT);localStorage.setItem('ofr_closes',JSON.stringify(CLOSES))}catch(e){toast('No se pudo guardar en el teléfono')}}
 function pinHash(v){return btoa(unescape(encodeURIComponent(String(v))))}
-function securityStart(){if(!USERS.length){var name=prompt('Primera configuración. Nombre del administrador:','Administrador');if(!name){toast('Configura un administrador para continuar');return}var pin=prompt('Crea un PIN de administrador (mínimo 4 dígitos):');if(!/^\d{4,8}$/.test(pin||'')){toast('PIN no válido. Recarga para configurar nuevamente.');return}USERS=[{id:nid(),name:name.trim(),role:'admin',pin:pinHash(pin),active:true}];localStorage.setItem('ofr_users',JSON.stringify(USERS));}var active=USERS.filter(function(u){return u.active!==false});var menu=active.map(function(u,i){return (i+1)+'. '+u.name+(u.role==='admin'?' (Administrador)':' (Encargado)')}).join('\n');var choice=prompt('FINANZAS IGLESIA\nSelecciona tu usuario escribiendo el número:\n'+menu,'1');var user=active[Number(choice)-1];if(!user){toast('Usuario no seleccionado');return}var pin=prompt('PIN de '+user.name+':');if(pinHash(pin||'')!==user.pin){toast('PIN incorrecto. Cierra y vuelve a abrir la aplicación.');return}CURRENT_USER=user;render()}
-function requirePin(){if(!CURRENT_USER){toast('Debes ingresar con tu usuario');return false}var p=prompt('Confirma tu PIN para continuar:');if(pinHash(p||'')!==CURRENT_USER.pin){toast('PIN incorrecto');return false}return true}
-function requireAdmin(){if(!CURRENT_USER||CURRENT_USER.role!=='admin'){toast('Solo el administrador puede realizar esta acción');return false}return requirePin()}
-function addStaff(){if(!requireAdmin())return;var name=prompt('Nombre del encargado:');if(!name||!name.trim())return;var pin=prompt('PIN del encargado (4 a 8 dígitos):');if(!/^\d{4,8}$/.test(pin||'')){toast('PIN no válido');return}USERS.push({id:nid(),name:name.trim(),role:'staff',pin:pinHash(pin),active:true});save();render();toast('Encargado agregado')}
-function toggleStaff(id){if(!requireAdmin())return;var u=USERS.find(function(x){return x.id===id});if(!u||u.role==='admin')return;u.active=u.active===false;save();render()}
-function closeMonth(){if(!requireAdmin())return;var p=prompt('Mes a cerrar (AAAA-MM):',mes);if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(p||'')){toast('Mes no válido');return}if(CLOSES.some(function(c){return c.month===p})){toast('Ese mes ya tiene cierre guardado');return}var rows=per(p),upto=D.filter(function(x){return x.date.slice(0,7)<=p});var balances={A:cs(upto,'A'),V:cs(upto,'V'),G:cs(upto,'G')};CLOSES.push({id:nid(),month:p,closedAt:new Date().toISOString(),by:CURRENT_USER.name,count:rows.length,balances:balances,entries:rows});save();render();toast('Cierre mensual guardado')}
-function reopenMonth(id){if(!requireAdmin())return;var c=CLOSES.find(function(x){return x.id===id});if(!c)return;if(!confirm('¿Eliminar este cierre? Los movimientos originales no se borrarán.'))return;CLOSES=CLOSES.filter(function(x){return x.id!==id});save();render()}
+function requirePin(){var saved=localStorage.getItem('ofr_pin');if(!saved){toast('Primero configura un PIN en Ajustes');go('ajustes');return false}var p=prompt('Ingresa tu PIN para continuar:');if(pinHash(p||'')!==saved){toast('PIN incorrecto');return false}return true}
+function setPin(){var old=localStorage.getItem('ofr_pin');if(old){var current=prompt('Ingresa tu PIN actual:');if(pinHash(current||'')!==old){toast('PIN actual incorrecto');return}}var p=prompt('Crea un PIN nuevo de 4 a 8 dígitos:');if(!/^\\d{4,8}$/.test(p||'')){toast('El PIN debe tener de 4 a 8 dígitos');return}var confirmPin=prompt('Confirma el PIN nuevo:');if(confirmPin!==p){toast('Los PIN no coinciden');return}localStorage.setItem('ofr_pin',pinHash(p));toast('PIN configurado correctamente');render()}
+function removePin(){if(!requirePin())return;if(!confirm('¿Deseas quitar la protección con PIN? Los datos seguirán guardados.'))return;localStorage.removeItem('ofr_pin');toast('Protección con PIN desactivada');render()}
+function closeMonth(){if(!requirePin())return;var p=prompt('Mes a cerrar (AAAA-MM):',mes);if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(p||'')){toast('Mes no válido');return}if(CLOSES.some(function(c){return c.month===p})){toast('Ese mes ya tiene cierre guardado');return}var rows=per(p),upto=D.filter(function(x){return x.date.slice(0,7)<=p});var balances={A:cs(upto,'A'),V:cs(upto,'V'),G:cs(upto,'G')};CLOSES.push({id:nid(),month:p,closedAt:new Date().toISOString(),by:'Administrador',count:rows.length,balances:balances,entries:rows});save();render();toast('Cierre mensual guardado')}
+function reopenMonth(id){if(!requirePin())return;var c=CLOSES.find(function(x){return x.id===id});if(!c)return;if(!confirm('¿Eliminar este cierre? Los movimientos originales no se borrarán.'))return;CLOSES=CLOSES.filter(function(x){return x.id!==id});save();render()}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function $(i){return document.getElementById(i)}
 function today(){var d=new Date(),p=function(n){return (n<10?'0':'')+n};return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())}
@@ -78,9 +76,9 @@ function per(p){return D.filter(function(x){return x.date.indexOf(p)===0}).sort(
 function groupDet(l){var out=[];Object.keys(T).forEach(function(k){var n=Object.create(null);l.forEach(function(x){if(x.type===k){var q=dn(x);n[q]=(n[q]||0)+x.amount}});Object.keys(n).sort().forEach(function(d){out.push([k,d,r2(n[d])])})});return out}
 function go(v){view=v;render()}
 function render(){
- var tabs=[['inicio','🏠','Inicio'],['nuevo','➕','Registrar'],['hist','📋','Historial'],['rep','📊','Reportes'],['resp','💾','Respaldo']];
+ var tabs=[['inicio','🏠','Inicio'],['nuevo','➕','Registrar'],['hist','📋','Historial'],['rep','📊','Reportes'],['ajustes','⚙️','Ajustes']];
  $('nav').innerHTML=tabs.map(function(t){return '<button class="'+(view===t[0]?'on':'')+'" onclick="go(\''+t[0]+'\')">'+t[1]+'<br>'+t[2]+'</button>'}).join('');
- var f={inicio:vInicio,nuevo:vNuevo,hist:vHist,rep:vRep,resp:vResp}[view];$('app').innerHTML=f();
+ var f={inicio:vInicio,nuevo:vNuevo,hist:vHist,rep:vRep,ajustes:vResp}[view];$('app').innerHTML=f();
  if(view==='nuevo'){$('f_date').value=today();opts()}
 }
 function mesSel(){return '<label>Mes</label><input type="month" value="'+mes+'" onchange="mes=this.value||mes;render()">'}
@@ -118,6 +116,7 @@ function traslCard(){
 }
 function tinfo(){var f=$('t_from').value;$('t_sal').innerHTML='💰 Disponible en la '+CN[f].toLowerCase()+': <b>'+money(bal(f))+'</b>'}
 function trasl(){
+ if(!requirePin())return;
  var f=$('t_from').value,t=$('t_to').value,a=parseFloat($('t_amt').value),d=$('t_date').value||today(),n=$('t_note').value.trim(),w=$('t_who').value.trim();
  if(f===t){toast('Elige dos cajas distintas');return}
  if(!(a>0)){toast('Escribe un monto mayor a 0');return}
@@ -146,7 +145,8 @@ function upd(){
 }
 function calcDz(){var s=bal(T[ty][2]),p=parseFloat($('f_pct').value)||0;if(s<=0||p<=0){toast('La caja no tiene saldo disponible o falta el porcentaje');return}PCT=p;$('f_amt').value=(Math.round(s*p)/100).toFixed(2);upd()}
 function add(){
- var a=parseFloat($('f_amt').value),d=$('f_date').value,n=$('f_note').value.trim(),w=$('f_who').value.trim()||(CURRENT_USER?CURRENT_USER.name:'');
+  if(!requirePin())return;
+ var a=parseFloat($('f_amt').value),d=$('f_date').value,n=$('f_note').value.trim(),w=$('f_who').value.trim();
  if(!(a>0)||!d){toast('Escribe una fecha y un monto mayor a 0');return}
  var nid=function(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6)},ed=!!editId;
  if(editId){var e0=editId;D=D.filter(function(x){return x.id!==e0&&x.ref!==e0});editId=null}
@@ -251,18 +251,20 @@ function rep(fmt,p){
  }catch(e){toast('No se pudo crear el reporte. Revisa tu conexión e intenta de nuevo')}
 }
 function vResp(){
- return '<div class="card"><b>Respaldo</b><p class="mu">Tus datos se guardan en este teléfono. Haz un respaldo seguido, y antes de cambiar de celular.</p>'+
+ var configured=!!localStorage.getItem('ofr_pin');
+ return '<div class="card"><b>Seguridad</b><p class="mu">Configura un único PIN para autorizar el ingreso, modificación y eliminación de movimientos. Consultar los registros no requiere PIN.</p><div class="mu">Estado: '+(configured?'PIN configurado':'Sin PIN configurado')+'</div><button onclick="setPin()">'+(configured?'Cambiar PIN':'Configurar PIN')+'</button>'+(configured?'<button class="s" onclick="removePin()">Quitar protección con PIN</button>':'')+'</div>'+
+ '<div class="card"><b>Respaldo</b><p class="mu">Tus datos se guardan en este teléfono. Haz un respaldo seguido, y antes de cambiar de celular.</p>'+
  '<button onclick="bk()">Guardar respaldo (archivo)</button><label>Restaurar desde un archivo de respaldo</label><input type="file" accept=".json,application/json" onchange="rs(this)">'+
  '<p class="mu">Se reemplazan los datos actuales por los del respaldo.</p></div>'+
  '<div class="card"><b>Compartir por texto</b><p class="mu">Copia el código y envíalo (WhatsApp, correo). En el otro teléfono, pégalo y restaura.</p>'+
  '<button class="s" onclick="cp()">Copiar código de respaldo</button><label>Pegar código para restaurar</label><textarea id="code"></textarea><button class="s" onclick="rc()">Restaurar desde código</button></div>'+
- '<div class="card"><b>Usuarios y permisos</b><p class="mu">Usuario actual: '+esc(CURRENT_USER?CURRENT_USER.name:'Sin sesión')+' · '+(CURRENT_USER&&CURRENT_USER.role==='admin'?'Administrador':'Encargado')+'</p><button class="s" onclick="addStaff()">Agregar encargado</button>'+USERS.map(function(u){return '<div class="row"><span>'+esc(u.name)+' · '+(u.role==='admin'?'Administrador':'Encargado')+' · '+(u.active===false?'Inactivo':'Activo')+'</span>'+(u.role==='admin'?'':'<button class="del" onclick="toggleStaff(\''+u.id+'\')">'+(u.active===false?'Activar':'Desactivar')+'</button>')+'</div>'}).join('')+'</div>'+
  '<div class="card"><b>Cierre mensual</b><p class="mu">Guarda una fotografía del resumen del mes. El cierre no borra ni bloquea los movimientos originales.</p><button onclick="closeMonth()">Guardar cierre del mes</button>'+ (CLOSES.length?CLOSES.slice().sort(function(a,b){return b.month.localeCompare(a.month)}).map(function(c){return '<div class="row"><span><b>'+c.month+'</b><div class="mu">Cerrado por '+esc(c.by)+' · '+c.count+' movimientos · '+new Date(c.closedAt).toLocaleDateString()+'</div><div class="mu">Ofrendas '+money(c.balances.A)+' · Ventas '+money(c.balances.V)+' · General '+money(c.balances.G)+'</div></span><button class="del" onclick="reopenMonth(\''+c.id+'\')">Quitar cierre</button></div>'}).join(''):'<p class="mu">Todavía no hay cierres guardados.</p>')+'</div>'+
  '<p class="mu">Registros guardados: '+D.length+'</p>'+(localStorage.getItem('ofr_prev')?'<button class="s" onclick="undo()">Deshacer la última restauración</button>':'');
 }
 function pack(){return JSON.stringify({app:'control-de-ofrendas',v:4,fecha:new Date().toISOString(),pct:PCT,datos:D,cierres:CLOSES})}
 function bk(){dl('respaldo-ofrendas-'+today()+'.json',pack())}
 function load(txt){
+ if(!requirePin())return;
  try{var o=JSON.parse(txt);if(o.app!=='control-de-ofrendas'||!Array.isArray(o.datos))throw 0;
   var n2=o.datos.filter(function(x){return x&&T[x.type]&&typeof x.amount==='number'&&/^\d{4}-\d{2}-\d{2}$/.test(x.date)}).map(function(x){var y={id:String(x.id||Math.random().toString(36).slice(2)),type:x.type,date:x.date,amount:x.amount,note:String(x.note||''),who:String(x.who||'')};if(x.ref)y.ref=String(x.ref);return y});
   if(D.length){try{localStorage.setItem('ofr_prev',JSON.stringify(D))}catch(e){}}
@@ -277,7 +279,7 @@ function cp(){
  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(s).then(function(){toast('Código copiado')},fb)}else fb();
  function fb(){var t=$('code');t.value=s;t.select();toast('Copia el texto que apareció abajo')}
 }
-securityStart();
+render();
 </script>
 </body>
 </html>
