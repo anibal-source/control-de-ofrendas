@@ -2,17 +2,17 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<title>Control de Ofrendas</title>
+<title>Finanzas Iglesia</title>
 <meta name="claude:search" content="Aplicación para controlar las finanzas de una iglesia: tres cajas (ofrendas del día, ventas y general), diezmos automáticos, pago de servicios, deudas, promesas y gastos clasificados por detalle. Genera reportes mensuales y anuales en Excel y PDF y permite respaldar y restaurar los datos. Estilo de libro de registro sencillo para celular.">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n<link rel="icon" type="image/svg+xml" href="icon.svg">\n<meta name="theme-color" content="#38bdf8">
 <script src="lib/xlsx.full.min.js"></script>
 <script src="lib/jspdf.umd.min.js"></script>
 <script src="lib/jspdf.plugin.autotable.min.js"></script>
 <script src="native.js"></script>
 <style>
-:root{--bg:#f6f4ef;--card:#fff;--tx:#1f2a24;--mu:#6b756e;--ac:#2e7d32;--ln:#e3e0d8;--bad:#c62828;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141a16;--card:#1e2721;--tx:#eaf0ea;--mu:#97a39a;--ac:#66bb6a;--ln:#2e3a32;--bad:#ef6c6c;color-scheme:dark}}
-:root[data-theme="dark"]{--bg:#141a16;--card:#1e2721;--tx:#eaf0ea;--mu:#97a39a;--ac:#66bb6a;--ln:#2e3a32;--bad:#ef6c6c;color-scheme:dark}
+:root{--bg:#eff9ff;--card:#fff;--tx:#12304a;--mu:#5b7488;--ac:#0284c7;--ln:#d5eaf7;--bad:#c62828;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#102536;--card:#17364d;--tx:#eaf7ff;--mu:#a8c6d9;--ac:#38bdf8;--ln:#2c5068;--bad:#ef6c6c;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#102536;--card:#17364d;--tx:#eaf7ff;--mu:#a8c6d9;--ac:#38bdf8;--ln:#2c5068;--bad:#ef6c6c;color-scheme:dark}
 *{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,Roboto,sans-serif;padding-bottom:76px}
 header{padding:16px 16px 8px}h1{margin:0;font-size:20px}header small{color:var(--mu)}
@@ -36,7 +36,7 @@ textarea{width:100%;height:70px;font:12px monospace;border-radius:10px;border:1p
 </style>
 </head>
 <body>
-<header><h1>⛪ Control de Ofrendas</h1><small>Tres cajas · quetzales</small></header>
+<header><h1 style="display:flex;align-items:center;gap:10px"><img src="icon.svg" alt="" width="38" height="38" style="border-radius:10px"> Finanzas Iglesia</h1><small>Tres cajas · quetzales</small></header>
 <main id="app"></main>
 <nav id="nav"></nav>
 <div id="toast"></div>
@@ -46,20 +46,14 @@ venta:['Venta',1,'V'],diezmov:['Diezmo de ventas',0,'V'],siv:['Saldo inicial',1,
 extra:['Ofrenda extraoficial',1,'G'],promesa:['Promesa',1,'G'],gasto:['Gasto',0,'G'],deuda:['Pago de deudas y otros',0,'G'],sig:['Saldo inicial',1,'G'],tsA:['Traslado enviado',0,'A'],trA:['Traslado recibido',1,'A'],tsV:['Traslado enviado',0,'V'],trV:['Traslado recibido',1,'V'],tsG:['Traslado enviado',0,'G'],trG:['Traslado recibido',1,'G']};
 var CN={A:'Caja de ofrendas del día',V:'Caja de ventas',G:'Caja general'},CC={A:'#2e7d32',V:'#d98200',G:'#3f6fb5'},CS={A:'Ofrendas',V:'Ventas',G:'General'};
 var KEY='control_ofrendas_v1',D=[],view='inicio',mes=today().slice(0,7),pend=null,ft='',PCT=10,ty='ofrenda',editId=null;
-var USERS=[],CURRENT_USER=null,CLOSES=[];
-try{USERS=JSON.parse(localStorage.getItem('ofr_users')||'[]')}catch(e){USERS=[]}
+var CLOSES=[];
+try{localStorage.removeItem('ofr_pin');localStorage.removeItem('ofr_users')}catch(e){}
 try{CLOSES=JSON.parse(localStorage.getItem('ofr_closes')||'[]')}catch(e){CLOSES=[]}
 try{D=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){D=[]}
 try{var savedPct=localStorage.getItem('ofr_pct');PCT=savedPct===null?10:Number(savedPct);if(!isFinite(PCT)||PCT<0||PCT>100)PCT=10}catch(e){}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(D));localStorage.setItem('ofr_pct',PCT);localStorage.setItem('ofr_users',JSON.stringify(USERS));localStorage.setItem('ofr_closes',JSON.stringify(CLOSES))}catch(e){toast('No se pudo guardar en el teléfono')}}
-function pinHash(v){return btoa(unescape(encodeURIComponent(String(v))))}
-function securityStart(){if(!USERS.length){var name=prompt('Primera configuración. Nombre del administrador:','Administrador');if(!name){toast('Configura un administrador para continuar');return}var pin=prompt('Crea un PIN de administrador (mínimo 4 dígitos):');if(!/^\d{4,8}$/.test(pin||'')){toast('PIN no válido. Recarga para configurar nuevamente.');return}USERS=[{id:nid(),name:name.trim(),role:'admin',pin:pinHash(pin),active:true}];localStorage.setItem('ofr_users',JSON.stringify(USERS));}var active=USERS.filter(function(u){return u.active!==false});var menu=active.map(function(u,i){return (i+1)+'. '+u.name+(u.role==='admin'?' (Administrador)':' (Encargado)')}).join('\n');var choice=prompt('CONTROL DE OFRENDAS\nSelecciona tu usuario escribiendo el número:\n'+menu,'1');var user=active[Number(choice)-1];if(!user){toast('Usuario no seleccionado');return}var pin=prompt('PIN de '+user.name+':');if(pinHash(pin||'')!==user.pin){toast('PIN incorrecto. Cierra y vuelve a abrir la aplicación.');return}CURRENT_USER=user;render()}
-function requirePin(){if(!CURRENT_USER){toast('Debes ingresar con tu usuario');return false}var p=prompt('Confirma tu PIN para continuar:');if(pinHash(p||'')!==CURRENT_USER.pin){toast('PIN incorrecto');return false}return true}
-function requireAdmin(){if(!CURRENT_USER||CURRENT_USER.role!=='admin'){toast('Solo el administrador puede realizar esta acción');return false}return requirePin()}
-function addStaff(){if(!requireAdmin())return;var name=prompt('Nombre del encargado:');if(!name||!name.trim())return;var pin=prompt('PIN del encargado (4 a 8 dígitos):');if(!/^\d{4,8}$/.test(pin||'')){toast('PIN no válido');return}USERS.push({id:nid(),name:name.trim(),role:'staff',pin:pinHash(pin),active:true});save();render();toast('Encargado agregado')}
-function toggleStaff(id){if(!requireAdmin())return;var u=USERS.find(function(x){return x.id===id});if(!u||u.role==='admin')return;u.active=u.active===false;save();render()}
-function closeMonth(){if(!requireAdmin())return;var p=prompt('Mes a cerrar (AAAA-MM):',mes);if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(p||'')){toast('Mes no válido');return}if(CLOSES.some(function(c){return c.month===p})){toast('Ese mes ya tiene cierre guardado');return}var rows=per(p),upto=D.filter(function(x){return x.date.slice(0,7)<=p});var balances={A:cs(upto,'A'),V:cs(upto,'V'),G:cs(upto,'G')};CLOSES.push({id:nid(),month:p,closedAt:new Date().toISOString(),by:CURRENT_USER.name,count:rows.length,balances:balances,entries:rows});save();render();toast('Cierre mensual guardado')}
-function reopenMonth(id){if(!requireAdmin())return;var c=CLOSES.find(function(x){return x.id===id});if(!c)return;if(!confirm('¿Eliminar este cierre? Los movimientos originales no se borrarán.'))return;CLOSES=CLOSES.filter(function(x){return x.id!==id});save();render()}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(D));localStorage.setItem('ofr_pct',PCT);localStorage.setItem('ofr_closes',JSON.stringify(CLOSES))}catch(e){toast('No se pudo guardar en el teléfono')}}
+function closeMonth(){var p=prompt('Mes a cerrar (AAAA-MM):',mes);if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(p||'')){toast('Mes no válido');return}if(CLOSES.some(function(c){return c.month===p})){toast('Ese mes ya tiene cierre guardado');return}var rows=per(p),upto=D.filter(function(x){return x.date.slice(0,7)<=p});var balances={A:cs(upto,'A'),V:cs(upto,'V'),G:cs(upto,'G')};CLOSES.push({id:nid(),month:p,closedAt:new Date().toISOString(),by:'Administrador',count:rows.length,balances:balances,entries:rows});save();render();toast('Cierre mensual guardado')}
+function reopenMonth(id){var c=CLOSES.find(function(x){return x.id===id});if(!c)return;if(!confirm('¿Eliminar este cierre? Los movimientos originales no se borrarán.'))return;CLOSES=CLOSES.filter(function(x){return x.id!==id});save();render()}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function $(i){return document.getElementById(i)}
 function today(){var d=new Date(),p=function(n){return (n<10?'0':'')+n};return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())}
@@ -78,9 +72,9 @@ function per(p){return D.filter(function(x){return x.date.indexOf(p)===0}).sort(
 function groupDet(l){var out=[];Object.keys(T).forEach(function(k){var n=Object.create(null);l.forEach(function(x){if(x.type===k){var q=dn(x);n[q]=(n[q]||0)+x.amount}});Object.keys(n).sort().forEach(function(d){out.push([k,d,r2(n[d])])})});return out}
 function go(v){view=v;render()}
 function render(){
- var tabs=[['inicio','🏠','Inicio'],['nuevo','➕','Registrar'],['hist','📋','Historial'],['rep','📊','Reportes'],['resp','💾','Respaldo']];
+ var tabs=[['inicio','🏠','Inicio'],['nuevo','➕','Registrar'],['hist','📋','Historial'],['rep','📊','Reportes'],['ajustes','⚙️','Ajustes']];
  $('nav').innerHTML=tabs.map(function(t){return '<button class="'+(view===t[0]?'on':'')+'" onclick="go(\''+t[0]+'\')">'+t[1]+'<br>'+t[2]+'</button>'}).join('');
- var f={inicio:vInicio,nuevo:vNuevo,hist:vHist,rep:vRep,resp:vResp}[view];$('app').innerHTML=f();
+ var f={inicio:vInicio,nuevo:vNuevo,hist:vHist,rep:vRep,ajustes:vResp}[view];$('app').innerHTML=f();
  if(view==='nuevo'){$('f_date').value=today();opts()}
 }
 function mesSel(){return '<label>Mes</label><input type="month" value="'+mes+'" onchange="mes=this.value||mes;render()">'}
@@ -118,6 +112,7 @@ function traslCard(){
 }
 function tinfo(){var f=$('t_from').value;$('t_sal').innerHTML='💰 Disponible en la '+CN[f].toLowerCase()+': <b>'+money(bal(f))+'</b>'}
 function trasl(){
+ 
  var f=$('t_from').value,t=$('t_to').value,a=parseFloat($('t_amt').value),d=$('t_date').value||today(),n=$('t_note').value.trim(),w=$('t_who').value.trim();
  if(f===t){toast('Elige dos cajas distintas');return}
  if(!(a>0)){toast('Escribe un monto mayor a 0');return}
@@ -146,7 +141,8 @@ function upd(){
 }
 function calcDz(){var s=bal(T[ty][2]),p=parseFloat($('f_pct').value)||0;if(s<=0||p<=0){toast('La caja no tiene saldo disponible o falta el porcentaje');return}PCT=p;$('f_amt').value=(Math.round(s*p)/100).toFixed(2);upd()}
 function add(){
- var a=parseFloat($('f_amt').value),d=$('f_date').value,n=$('f_note').value.trim(),w=$('f_who').value.trim()||(CURRENT_USER?CURRENT_USER.name:'');
+  
+ var a=parseFloat($('f_amt').value),d=$('f_date').value,n=$('f_note').value.trim(),w=$('f_who').value.trim();
  if(!(a>0)||!d){toast('Escribe una fecha y un monto mayor a 0');return}
  var nid=function(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6)},ed=!!editId;
  if(editId){var e0=editId;D=D.filter(function(x){return x.id!==e0&&x.ref!==e0});editId=null}
@@ -157,7 +153,7 @@ function add(){
  if(ed){go('hist');return}
  $('f_amt').value='';$('f_note').value='';opts();
 }
-function edit(id){if(!requirePin())return;var x=D.filter(function(y){return y.id===id})[0];if(!x)return;editId=id;ty=x.type;view='nuevo';render();
+function edit(id){var x=D.filter(function(y){return y.id===id})[0];if(!x)return;editId=id;ty=x.type;view='nuevo';render();
  $('f_date').value=x.date;$('f_amt').value=x.amount;$('f_note').value=x.note;$('f_who').value=x.who||'';
  if($('f_ad'))$('f_ad').checked=D.some(function(y){return y.ref===id});upd()}
 function vHist(){
@@ -183,7 +179,7 @@ function resDet(l,u){
 }
 function del(id,b){
  if(pend!==id){pend=id;b.textContent='¿Seguro?';setTimeout(function(){pend=null;if(b.isConnected)b.textContent='Borrar'},3000);return}
- if(!requirePin())return;var q=D.filter(function(y){return y.id===id})[0];if(q&&q.ref&&/^tr[AVG]$/.test(q.type))id=q.ref;D=D.filter(function(x){return x.id!==id&&x.ref!==id});pend=null;save();render();
+ var q=D.filter(function(y){return y.id===id})[0];if(q&&q.ref&&/^tr[AVG]$/.test(q.type))id=q.ref;D=D.filter(function(x){return x.id!==id&&x.ref!==id});pend=null;save();render();
 }
 function vRep(){
  return '<div class="card"><b>Reporte mensual</b>'+mesSel()+'<div class="g2"><button onclick="rep(\'x\',mes)">Excel</button><button onclick="rep(\'p\',mes)">PDF</button></div></div>'+
@@ -251,18 +247,18 @@ function rep(fmt,p){
  }catch(e){toast('No se pudo crear el reporte. Revisa tu conexión e intenta de nuevo')}
 }
 function vResp(){
- return '<div class="card"><b>Respaldo</b><p class="mu">Tus datos se guardan en este teléfono. Haz un respaldo seguido, y antes de cambiar de celular.</p>'+
+  return  '<div class="card"><b>Respaldo</b><p class="mu">Tus datos se guardan en este teléfono. Haz un respaldo seguido, y antes de cambiar de celular.</p>'+
  '<button onclick="bk()">Guardar respaldo (archivo)</button><label>Restaurar desde un archivo de respaldo</label><input type="file" accept=".json,application/json" onchange="rs(this)">'+
  '<p class="mu">Se reemplazan los datos actuales por los del respaldo.</p></div>'+
  '<div class="card"><b>Compartir por texto</b><p class="mu">Copia el código y envíalo (WhatsApp, correo). En el otro teléfono, pégalo y restaura.</p>'+
  '<button class="s" onclick="cp()">Copiar código de respaldo</button><label>Pegar código para restaurar</label><textarea id="code"></textarea><button class="s" onclick="rc()">Restaurar desde código</button></div>'+
- '<div class="card"><b>Usuarios y permisos</b><p class="mu">Usuario actual: '+esc(CURRENT_USER?CURRENT_USER.name:'Sin sesión')+' · '+(CURRENT_USER&&CURRENT_USER.role==='admin'?'Administrador':'Encargado')+'</p><button class="s" onclick="addStaff()">Agregar encargado</button>'+USERS.map(function(u){return '<div class="row"><span>'+esc(u.name)+' · '+(u.role==='admin'?'Administrador':'Encargado')+' · '+(u.active===false?'Inactivo':'Activo')+'</span>'+(u.role==='admin'?'':'<button class="del" onclick="toggleStaff(\''+u.id+'\')">'+(u.active===false?'Activar':'Desactivar')+'</button>')+'</div>'}).join('')+'</div>'+
  '<div class="card"><b>Cierre mensual</b><p class="mu">Guarda una fotografía del resumen del mes. El cierre no borra ni bloquea los movimientos originales.</p><button onclick="closeMonth()">Guardar cierre del mes</button>'+ (CLOSES.length?CLOSES.slice().sort(function(a,b){return b.month.localeCompare(a.month)}).map(function(c){return '<div class="row"><span><b>'+c.month+'</b><div class="mu">Cerrado por '+esc(c.by)+' · '+c.count+' movimientos · '+new Date(c.closedAt).toLocaleDateString()+'</div><div class="mu">Ofrendas '+money(c.balances.A)+' · Ventas '+money(c.balances.V)+' · General '+money(c.balances.G)+'</div></span><button class="del" onclick="reopenMonth(\''+c.id+'\')">Quitar cierre</button></div>'}).join(''):'<p class="mu">Todavía no hay cierres guardados.</p>')+'</div>'+
  '<p class="mu">Registros guardados: '+D.length+'</p>'+(localStorage.getItem('ofr_prev')?'<button class="s" onclick="undo()">Deshacer la última restauración</button>':'');
 }
 function pack(){return JSON.stringify({app:'control-de-ofrendas',v:4,fecha:new Date().toISOString(),pct:PCT,datos:D,cierres:CLOSES})}
 function bk(){dl('respaldo-ofrendas-'+today()+'.json',pack())}
 function load(txt){
+ 
  try{var o=JSON.parse(txt);if(o.app!=='control-de-ofrendas'||!Array.isArray(o.datos))throw 0;
   var n2=o.datos.filter(function(x){return x&&T[x.type]&&typeof x.amount==='number'&&/^\d{4}-\d{2}-\d{2}$/.test(x.date)}).map(function(x){var y={id:String(x.id||Math.random().toString(36).slice(2)),type:x.type,date:x.date,amount:x.amount,note:String(x.note||''),who:String(x.who||'')};if(x.ref)y.ref=String(x.ref);return y});
   if(D.length){try{localStorage.setItem('ofr_prev',JSON.stringify(D))}catch(e){}}
@@ -277,7 +273,7 @@ function cp(){
  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(s).then(function(){toast('Código copiado')},fb)}else fb();
  function fb(){var t=$('code');t.value=s;t.select();toast('Copia el texto que apareció abajo')}
 }
-securityStart();
+render();
 </script>
 </body>
 </html>

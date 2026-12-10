@@ -1,0 +1,155 @@
+name: Compilar APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - mejoras/finanzas-iglesia-inicial
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      HAS_SIGNING_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+      VERSION_CODE: ${{ github.run_number }}
+      VERSION_NAME: 1.0.${{ github.run_number }}
+    steps:
+      - name: Descargar codigo
+        uses: actions/checkout@v4
+
+      - name: Configurar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Instalar Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Preparar Android SDK
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Instalar dependencias
+        run: npm install
+
+      - name: Preparar archivos de la aplicacion
+        run: |
+          npm run build:native
+          npx cap add android
+          npx cap sync android
+
+      - name: Generar icono Android azul cielo
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y librsvg2-bin
+          RES="android/app/src/main/res"
+          mkdir -p "$RES/mipmap-mdpi" "$RES/mipmap-hdpi" "$RES/mipmap-xhdpi" "$RES/mipmap-xxhdpi" "$RES/mipmap-xxxhdpi" "$RES/mipmap-anydpi-v26" "$RES/drawable" "$RES/values"
+          rsvg-convert -w 432 -h 432 www/icon.svg > "$RES/drawable/ic_finanzas_launcher_foreground.png"
+          for spec in "mdpi 48" "hdpi 72" "xhdpi 96" "xxhdpi 144" "xxxhdpi 192"; do
+            set -- $spec
+            density="$1"
+            size="$2"
+            rsvg-convert -w "$size" -h "$size" www/icon.svg > "$RES/mipmap-$density/ic_launcher.png"
+            cp "$RES/mipmap-$density/ic_launcher.png" "$RES/mipmap-$density/ic_launcher_round.png"
+          done
+          cat > "$RES/mipmap-anydpi-v26/ic_launcher.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background"/>
+              <foreground android:drawable="@drawable/ic_finanzas_launcher_foreground"/>
+          </adaptive-icon>
+          EOF
+          cp "$RES/mipmap-anydpi-v26/ic_launcher.xml" "$RES/mipmap-anydpi-v26/ic_launcher_round.xml"
+          cat > "$RES/values/ic_launcher_background.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources><color name="ic_launcher_background">#38BDF8</color></resources>
+          EOF
+
+      - name: Preparar firma permanente
+        if: env.HAS_SIGNING_KEYSTORE == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p android/app
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/finanzas-release.keystore
+          test -s android/app/finanzas-release.keystore
+
+      - name: Configurar version y firma de lanzamiento
+        if: env.HAS_SIGNING_KEYSTORE == 'true'
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("android/app/build.gradle")
+          source = path.read_text()
+          source, count = re.subn(r'versionCode\s+1', 'versionCode System.getenv("VERSION_CODE").toInteger()', source, count=1)
+          if count != 1:
+              raise SystemExit("No se encontro versionCode esperado en android/app/build.gradle")
+          source, count = re.subn(r'versionName\s+"[^"]+"', 'versionName System.getenv("VERSION_NAME")', source, count=1)
+          if count != 1:
+              raise SystemExit("No se encontro versionName esperado en android/app/build.gradle")
+          signing = '''
+              signingConfigs {
+                  release {
+                      storeFile file("finanzas-release.keystore")
+                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+          '''
+          if "signingConfigs {" not in source:
+              source = source.replace("    buildTypes {", signing + "\n    buildTypes {", 1)
+          source, count = re.subn(r'(buildTypes\s*\{\s*release\s*\{)', r'\1\n            signingConfig signingConfigs.release', source, count=1)
+          if count != 1:
+              raise SystemExit("No se encontro bloque release esperado en android/app/build.gradle")
+          path.write_text(source)
+          PY
+
+      - name: Compilar APK de prueba
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Validar firma del APK de prueba
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Compilar APK de lanzamiento firmado
+        if: env.HAS_SIGNING_KEYSTORE == 'true'
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          cd android
+          ./gradlew assembleRelease
+          cd ..
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Guardar APK de prueba
+        uses: actions/upload-artifact@v4
+        with:
+          name: finanzas-iglesia-apk-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Guardar APK de lanzamiento firmado
+        if: env.HAS_SIGNING_KEYSTORE == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: finanzas-iglesia-apk-release
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
