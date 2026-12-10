@@ -125,7 +125,7 @@ jobs:
 
       - name: Validar firma del APK de prueba
         run: |
-          apksigner verify --verbose --print-certs android/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Compilar APK de lanzamiento firmado
         if: env.HAS_SIGNING_KEYSTORE == 'true'
@@ -137,7 +137,7 @@ jobs:
           cd android
           ./gradlew assembleRelease
           cd ..
-          apksigner verify --verbose --print-certs android/app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs android/app/build/outputs/apk/release/app-release.apk
 
       - name: Guardar APK de prueba
         uses: actions/upload-artifact@v4
