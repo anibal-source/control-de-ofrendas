@@ -11,6 +11,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
+      HAS_SIGNING_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
       VERSION_CODE: ${{ github.run_number }}
       VERSION_NAME: 1.0.${{ github.run_number }}
     steps:
@@ -48,7 +49,7 @@ jobs:
           npx cap sync android
 
       - name: Preparar firma permanente
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        if: env.HAS_SIGNING_KEYSTORE == 'true'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
@@ -57,7 +58,7 @@ jobs:
           test -s android/app/finanzas-release.keystore
 
       - name: Configurar version y firma de lanzamiento
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        if: env.HAS_SIGNING_KEYSTORE == 'true'
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -100,7 +101,7 @@ jobs:
           apksigner verify --verbose --print-certs android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Compilar APK de lanzamiento firmado
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        if: env.HAS_SIGNING_KEYSTORE == 'true'
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -119,7 +120,7 @@ jobs:
           if-no-files-found: error
 
       - name: Guardar APK de lanzamiento firmado
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        if: env.HAS_SIGNING_KEYSTORE == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: finanzas-iglesia-apk-release
