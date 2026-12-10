@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - mejoras/finanzas-iglesia-inicial
+      - mejoras/finanzas-iglesia-integral
 
 jobs:
   build:
