@@ -1,11 +1,11 @@
-CONTROL DE OFRENDAS - COMO OBTENER EL APK (sin instalar nada en tu computadora)
+FINANZAS IGLESIA - COMO OBTENER EL APK (sin instalar nada en tu computadora)
 
 1. Crea una cuenta gratis en https://github.com
 2. Crea un repositorio nuevo (privado esta bien) y sube TODO el contenido de esta carpeta
    (arrastra los archivos en "Add file > Upload files"). Incluye la carpeta oculta .github
 3. En el repositorio entra a la pestana "Actions" y activa los flujos si te lo pide.
 4. Elige "Compilar APK" > "Run workflow". Espera unos 5-10 minutos.
-5. Al terminar, entra a esa ejecucion y descarga "control-de-ofrendas-apk" (abajo, en Artifacts).
+5. Al terminar, entra a esa ejecucion y descarga "finanzas-iglesia-apk" (abajo, en Artifacts).
    Descomprime el .zip: adentro esta app-debug.apk
 6. Pasa el APK al celular (WhatsApp, Drive, USB) y abrelo. Android pedira permitir
    "instalar apps desconocidas" para esa aplicacion: aceptalo.
