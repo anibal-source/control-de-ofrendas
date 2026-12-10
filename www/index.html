@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Control de Ofrendas</title>
+<meta name="claude:search" content="Aplicación para controlar las finanzas de una iglesia: tres cajas (ofrendas del día, ventas y general), diezmos automáticos, pago de servicios, deudas, promesas y gastos clasificados por detalle. Genera reportes mensuales y anuales en Excel y PDF y permite respaldar y restaurar los datos. Estilo de libro de registro sencillo para celular.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="lib/xlsx.full.min.js"></script>
+<script src="lib/jspdf.umd.min.js"></script>
+<script src="lib/jspdf.plugin.autotable.min.js"></script>
+<script src="native.js"></script>
+<style>
+:root{--bg:#f6f4ef;--card:#fff;--tx:#1f2a24;--mu:#6b756e;--ac:#2e7d32;--ln:#e3e0d8;--bad:#c62828;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141a16;--card:#1e2721;--tx:#eaf0ea;--mu:#97a39a;--ac:#66bb6a;--ln:#2e3a32;--bad:#ef6c6c;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#141a16;--card:#1e2721;--tx:#eaf0ea;--mu:#97a39a;--ac:#66bb6a;--ln:#2e3a32;--bad:#ef6c6c;color-scheme:dark}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,Roboto,sans-serif;padding-bottom:76px}
+header{padding:16px 16px 8px}h1{margin:0;font-size:20px}header small{color:var(--mu)}
+main{padding:8px 16px;max-width:560px;margin:auto}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:14px;margin-bottom:12px}
+label{display:block;font-size:13px;color:var(--mu);margin:10px 0 4px}
+input,select,button{font:inherit;width:100%;padding:12px;border-radius:10px;border:1px solid var(--ln);background:var(--bg);color:var(--tx)}
+button{background:var(--ac);color:#fff;border:0;font-weight:600;margin-top:10px}
+button.s{background:var(--bg);color:var(--tx);border:1px solid var(--ln)}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.big{font-size:26px;font-weight:700}.row{display:flex;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid var(--ln)}
+.row:last-child{border:0}.mu{color:var(--mu);font-size:13px}.neg{color:var(--bad)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--ln);padding-bottom:env(safe-area-inset-bottom,0px)}
+nav button{margin:0;border-radius:0;background:none;color:var(--mu);font-size:13px;padding:14px 4px;border:0}
+nav button.on{color:var(--ac)}
+.del{width:auto;padding:4px 10px;margin:0;background:none;color:var(--bad);border:1px solid var(--ln);font-size:12px}
+#toast{position:fixed;left:16px;right:16px;bottom:90px;background:#222;color:#fff;padding:12px;border-radius:10px;display:none;text-align:center}
+textarea{width:100%;height:70px;font:12px monospace;border-radius:10px;border:1px solid var(--ln);background:var(--bg);color:var(--tx);padding:8px}
+.chips{display:grid;grid-template-columns:1fr 1fr;gap:8px}.chip{margin:0;background:var(--bg);color:var(--tx);border:2px solid var(--ln);padding:10px 6px;font-size:14px;font-weight:600}.cap{font-size:12px;font-weight:700;margin:14px 0 6px}
+</style>
+</head>
+<body>
+<header><h1>⛪ Control de Ofrendas</h1><small>Tres cajas · quetzales</small></header>
+<main id="app"></main>
+<nav id="nav"></nav>
+<div id="toast"></div>
+<script>
+var T={ofrenda:['Ofrenda del día',1,'A'],diezmo:['Diezmo de ofrendas',0,'A'],varios:['Pago de servicios',0,'A'],sia:['Saldo inicial',1,'A'],
+venta:['Venta',1,'V'],diezmov:['Diezmo de ventas',0,'V'],siv:['Saldo inicial',1,'V'],
+extra:['Ofrenda extraoficial',1,'G'],promesa:['Promesa',1,'G'],gasto:['Gasto',0,'G'],deuda:['Pago de deudas y otros',0,'G'],sig:['Saldo inicial',1,'G'],tsA:['Traslado enviado',0,'A'],trA:['Traslado recibido',1,'A'],tsV:['Traslado enviado',0,'V'],trV:['Traslado recibido',1,'V'],tsG:['Traslado enviado',0,'G'],trG:['Traslado recibido',1,'G']};
+var CN={A:'Caja de ofrendas del día',V:'Caja de ventas',G:'Caja general'},CC={A:'#2e7d32',V:'#d98200',G:'#3f6fb5'},CS={A:'Ofrendas',V:'Ventas',G:'General'};
+var KEY='control_ofrendas_v1',D=[],view='inicio',mes=today().slice(0,7),pend=null,ft='',PCT=10,ty='ofrenda',editId=null;
+var USERS=[],CURRENT_USER=null,CLOSES=[];
+try{USERS=JSON.parse(localStorage.getItem('ofr_users')||'[]')}catch(e){USERS=[]}
+try{CLOSES=JSON.parse(localStorage.getItem('ofr_closes')||'[]')}catch(e){CLOSES=[]}
+try{D=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){D=[]}
+try{var savedPct=localStorage.getItem('ofr_pct');PCT=savedPct===null?10:Number(savedPct);if(!isFinite(PCT)||PCT<0||PCT>100)PCT=10}catch(e){}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(D));localStorage.setItem('ofr_pct',PCT);localStorage.setItem('ofr_users',JSON.stringify(USERS));localStorage.setItem('ofr_closes',JSON.stringify(CLOSES))}catch(e){toast('No se pudo guardar en el teléfono')}}
+function pinHash(v){return btoa(unescape(encodeURIComponent(String(v))))}
+function securityStart(){if(!USERS.length){var name=prompt('Primera configuración. Nombre del administrador:','Administrador');if(!name){toast('Configura un administrador para continuar');return}var pin=prompt('Crea un PIN de administrador (mínimo 4 dígitos):');if(!/^\d{4,8}$/.test(pin||'')){toast('PIN no válido. Recarga para configurar nuevamente.');return}USERS=[{id:nid(),name:name.trim(),role:'admin',pin:pinHash(pin),active:true}];localStorage.setItem('ofr_users',JSON.stringify(USERS));}var active=USERS.filter(function(u){return u.active!==false});var menu=active.map(function(u,i){return (i+1)+'. '+u.name+(u.role==='admin'?' (Administrador)':' (Encargado)')}).join('\n');var choice=prompt('CONTROL DE OFRENDAS\nSelecciona tu usuario escribiendo el número:\n'+menu,'1');var user=active[Number(choice)-1];if(!user){toast('Usuario no seleccionado');return}var pin=prompt('PIN de '+user.name+':');if(pinHash(pin||'')!==user.pin){toast('PIN incorrecto. Cierra y vuelve a abrir la aplicación.');return}CURRENT_USER=user;render()}
+function requirePin(){if(!CURRENT_USER){toast('Debes ingresar con tu usuario');return false}var p=prompt('Confirma tu PIN para continuar:');if(pinHash(p||'')!==CURRENT_USER.pin){toast('PIN incorrecto');return false}return true}
+function requireAdmin(){if(!CURRENT_USER||CURRENT_USER.role!=='admin'){toast('Solo el administrador puede realizar esta acción');return false}return requirePin()}
+function addStaff(){if(!requireAdmin())return;var name=prompt('Nombre del encargado:');if(!name||!name.trim())return;var pin=prompt('PIN del encargado (4 a 8 dígitos):');if(!/^\d{4,8}$/.test(pin||'')){toast('PIN no válido');return}USERS.push({id:nid(),name:name.trim(),role:'staff',pin:pinHash(pin),active:true});save();render();toast('Encargado agregado')}
+function toggleStaff(id){if(!requireAdmin())return;var u=USERS.find(function(x){return x.id===id});if(!u||u.role==='admin')return;u.active=u.active===false;save();render()}
+function closeMonth(){if(!requireAdmin())return;var p=prompt('Mes a cerrar (AAAA-MM):',mes);if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(p||'')){toast('Mes no válido');return}if(CLOSES.some(function(c){return c.month===p})){toast('Ese mes ya tiene cierre guardado');return}var rows=per(p),upto=D.filter(function(x){return x.date.slice(0,7)<=p});var balances={A:cs(upto,'A'),V:cs(upto,'V'),G:cs(upto,'G')};CLOSES.push({id:nid(),month:p,closedAt:new Date().toISOString(),by:CURRENT_USER.name,count:rows.length,balances:balances,entries:rows});save();render();toast('Cierre mensual guardado')}
+function reopenMonth(id){if(!requireAdmin())return;var c=CLOSES.find(function(x){return x.id===id});if(!c)return;if(!confirm('¿Eliminar este cierre? Los movimientos originales no se borrarán.'))return;CLOSES=CLOSES.filter(function(x){return x.id!==id});save();render()}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function $(i){return document.getElementById(i)}
+function today(){var d=new Date(),p=function(n){return (n<10?'0':'')+n};return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())}
+function nid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
+function ist(k){return /^t[sr][AVG]$/.test(k)}
+function r2(n){return Math.round(n*100)/100}
+function money(n){n=r2(Number(n||0));return (n<0?'−':'')+'Q'+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}
+function toast(m){var t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(function(){t.style.display='none'},3500)}
+function sum(l,t){return r2(l.reduce(function(a,x){return x.type===t?a+x.amount:a},0))}
+function tt(l,c,s){return r2(l.reduce(function(a,x){return T[x.type][2]===c&&T[x.type][1]===s?a+x.amount:a},0))}
+function cs(l,c){return r2(tt(l,c,1)-tt(l,c,0))}
+function sg(x){return (T[x.type][1]?1:-1)*x.amount}
+function fdate(d){var p=d.split('-'),n=['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];return n[new Date(d+'T12:00:00').getDay()]+' '+p[2]+'/'+p[1]+'/'+p[0]}
+function dn(x){var t=x.type;if(x.ref&&(t==='diezmo'||t==='diezmov'))return t==='diezmo'?'Diezmo de ofrendas del día':'Diezmo de ventas';if(x.note)return x.note;if(t==='ofrenda')return fdate(x.date);if(t==='diezmo')return 'Diezmo de ofrendas del día';if(t==='diezmov')return 'Diezmo de ventas';return ''}
+function per(p){return D.filter(function(x){return x.date.indexOf(p)===0}).sort(function(a,b){return a.date<b.date?-1:1})}
+function groupDet(l){var out=[];Object.keys(T).forEach(function(k){var n=Object.create(null);l.forEach(function(x){if(x.type===k){var q=dn(x);n[q]=(n[q]||0)+x.amount}});Object.keys(n).sort().forEach(function(d){out.push([k,d,r2(n[d])])})});return out}
+function go(v){view=v;render()}
+function render(){
+ var tabs=[['inicio','🏠','Inicio'],['nuevo','➕','Registrar'],['hist','📋','Historial'],['rep','📊','Reportes'],['resp','💾','Respaldo']];
+ $('nav').innerHTML=tabs.map(function(t){return '<button class="'+(view===t[0]?'on':'')+'" onclick="go(\''+t[0]+'\')">'+t[1]+'<br>'+t[2]+'</button>'}).join('');
+ var f={inicio:vInicio,nuevo:vNuevo,hist:vHist,rep:vRep,resp:vResp}[view];$('app').innerHTML=f();
+ if(view==='nuevo'){$('f_date').value=today();opts()}
+}
+function mesSel(){return '<label>Mes</label><input type="month" value="'+mes+'" onchange="mes=this.value||mes;render()">'}
+function vInicio(){
+ var l=per(mes),u=D.filter(function(x){return x.date.slice(0,7)<=mes}),all=0,h='';
+ ['A','V','G'].forEach(function(c){
+  var s=cs(u,c);all+=s;
+  h+='<div class="card" style="border-left:6px solid '+CC[c]+'"><b>'+CN[c]+'</b><div class="big '+(s<0?'neg':'')+'">'+money(s)+'</div><div class="mu">Este mes: entró '+money(tt(l,c,1))+' · salió '+money(tt(l,c,0))+'</div><div class="mu" style="margin-top:8px">¿Cuadra con el efectivo? Escribe lo que contaste:</div><input type="number" id="cnt_'+c+'" inputmode="decimal" step="0.01" placeholder="Efectivo contado (opcional)" oninput="cuad(\''+c+'\')"><div id="cd_'+c+'" class="mu" style="margin-top:6px"></div>';
+  Object.keys(T).forEach(function(k){if(T[k][2]!==c)return;var v=sum(l,k);if(v)h+='<div class="row"><span>'+T[k][0]+'</span><b class="'+(T[k][1]?'':'neg')+'">'+(T[k][1]?'':'−')+money(v)+'</b></div>'});
+  h+='</div>'});
+ return '<div class="card">'+mesSel()+'<div class="mu" style="margin-top:12px">Dinero total en las 3 cajas (al cierre del mes)</div><div class="big">'+money(all)+'</div></div>'+h+
+ (D.length?'':'<div class="card"><b>Cómo empezar</b><p class="mu">1. Toca “Registrar”.<br>2. Elige qué vas a anotar (ofrenda, venta, gasto…).<br>3. Escribe el monto y guarda. El diezmo se descuenta solo.<br>Si ya tienes dinero en alguna caja, anótalo como “Saldo inicial”.</p></div>');
+}
+function cuad(c){
+ var v=parseFloat($('cnt_'+c).value),s=cs(D.filter(function(x){return x.date.slice(0,7)<=mes}),c),o=$('cd_'+c);
+ if(isNaN(v)){o.textContent='';return}
+ var d=r2(v-s);o.innerHTML=d===0?'✅ Cuadra con el sistema ('+money(s)+')':(d>0?'⚠️ Sobran '+money(d):'⚠️ Faltan '+money(-d))+' · el sistema dice '+money(s);
+}
+function vNuevo(){
+ var h='<div class="card">'+(editId?'<div class="mu">✏️ Editando un registro</div><button class="del" onclick="editId=null;go(\'hist\')">Cancelar edición</button>':'')+'<b>1. ¿Qué vas a registrar?</b>';
+ ['A','V','G'].forEach(function(c){
+  h+='<div class="cap" style="color:'+CC[c]+'">'+CN[c].toUpperCase()+'</div><div class="chips">';
+  Object.keys(T).forEach(function(k){if(T[k][2]!==c||ist(k))return;var on=ty===k;h+='<button class="chip" style="'+(on?'background:'+CC[c]+';border-color:'+CC[c]+';color:#fff':'border-color:'+CC[c])+'" onclick="pick(\''+k+'\')">'+(T[k][1]?'＋ ':'− ')+T[k][0]+'</button>'});
+  h+='</div>'});
+ return h+'</div><div class="card"><b>2. Datos</b><div class="mu">Se guarda en: '+CN[T[ty][2]]+'</div><div id="f_sal" style="margin:10px 0;padding:10px;border-radius:10px;background:var(--bg);font-size:14px"></div><label>Fecha</label><input type="date" id="f_date">'+
+ '<label>Monto (Q)</label><input type="number" id="f_amt" inputmode="decimal" step="0.01" min="0" placeholder="0.00" oninput="upd()"><div id="f_dz"></div>'+
+ '<label>Detalle (para clasificar: Luz, Agua, Camisetas…)</label><input id="f_note" list="dets" maxlength="120" placeholder="Escribe o elige uno anterior"><datalist id="dets"></datalist>'+
+ '<label>Contado / registrado por (opcional)</label><input id="f_who" maxlength="60" placeholder="Nombre">'+
+ '<button onclick="add()">Guardar</button></div>'+traslCard();
+}
+function traslCard(){
+ if(editId)return '';
+ var o=['A','V','G'].map(function(c){return '<option value="'+c+'">'+CN[c]+'</option>'}).join('');
+ return '<div class="card"><b>Trasladar dinero entre cajas</b><div class="mu">Pasa dinero de una caja a otra (por ejemplo, de Ventas a Caja general). Queda anotado en las dos.</div><label>Sale de</label><select id="t_from" onchange="tinfo()">'+o+'</select><label>Entra a</label><select id="t_to">'+o+'</select><div id="t_sal" style="margin:10px 0;padding:10px;border-radius:10px;background:var(--bg);font-size:14px"></div><label>Fecha</label><input type="date" id="t_date"><label>Monto (Q)</label><input type="number" id="t_amt" inputmode="decimal" step="0.01" min="0" placeholder="0.00"><label>Motivo</label><input id="t_note" maxlength="120" placeholder="Opcional"><label>Autorizado por (opcional)</label><input id="t_who" maxlength="60"><button onclick="trasl()">Hacer traslado</button></div>';
+}
+function tinfo(){var f=$('t_from').value;$('t_sal').innerHTML='💰 Disponible en la '+CN[f].toLowerCase()+': <b>'+money(bal(f))+'</b>'}
+function trasl(){
+ var f=$('t_from').value,t=$('t_to').value,a=parseFloat($('t_amt').value),d=$('t_date').value||today(),n=$('t_note').value.trim(),w=$('t_who').value.trim();
+ if(f===t){toast('Elige dos cajas distintas');return}
+ if(!(a>0)){toast('Escribe un monto mayor a 0');return}
+ if(a>bal(f)){toast('El monto es mayor al saldo de la '+CN[f].toLowerCase());return}
+ a=r2(a);var id=nid();
+ D.push({id:id,type:'ts'+f,date:d,amount:a,note:'Hacia '+CN[t]+(n?' · '+n:''),who:w},{id:nid(),type:'tr'+t,date:d,amount:a,note:'Desde '+CN[f]+(n?' · '+n:''),who:w,ref:id});
+ save();mes=d.slice(0,7);toast('Traslado hecho: '+money(a));$('t_amt').value='';$('t_note').value='';tinfo();
+}
+function pick(k){var v=[$('f_date').value,$('f_amt').value,$('f_note').value,$('f_who').value];ty=k;render();$('f_date').value=v[0];$('f_amt').value=v[1];$('f_note').value=v[2];$('f_who').value=v[3];upd()}
+function opts(){
+ if($('t_from')){$('t_from').value='V';$('t_to').value='G';if(!$('t_date').value)$('t_date').value=today();tinfo()}
+ var pc='<label>Porcentaje del diezmo (%)</label><input type="number" id="f_pct" value="'+PCT+'" min="0" max="100" step="0.5" oninput="upd()">';
+ $('f_dz').innerHTML=(ty==='ofrenda'||ty==='venta')?'<label style="display:flex;gap:8px;align-items:center;color:var(--tx);font-size:15px"><input type="checkbox" id="f_ad" checked style="width:auto" onchange="upd()"> Descontar diezmo automáticamente</label>'+pc+'<label>Calcular el diezmo sobre</label><select id="f_base" onchange="upd()"><option value="in">Este ingreso</option><option value="bal">Saldo de la caja (incluye este ingreso)</option></select>':(ty==='diezmo'||ty==='diezmov')?pc+'<button class="s" type="button" onclick="calcDz()">Calcular sobre el saldo disponible</button>':'';
+ var seen={};D.forEach(function(x){if(x.type===ty&&x.note&&!x.ref)seen[x.note]=1});
+ $('dets').innerHTML=Object.keys(seen).sort().map(function(n){return '<option value="'+esc(n)+'">'}).join('');
+ upd();
+}
+function bal(c){return cs(D.filter(function(x){return x.id!==editId&&x.ref!==editId}),c)}
+function upd(){
+ var c=T[ty][2],s=bal(c),a=parseFloat($('f_amt').value)||0,h='💰 Saldo disponible en la '+CN[c].toLowerCase()+': <b>'+money(s)+'</b>',pe=$('f_pct'),p=pe?parseFloat(pe.value)||0:0;
+ if(T[ty][1]){
+  if(($('f_ad')||{}).checked&&a>0){var z=Math.max(Math.round(($('f_base').value==='bal'?s+a:a)*p)/100,0);h+='<br>Diezmo a descontar ('+p+'%): <b>'+money(z)+'</b><br>Quedará en la caja: <b>'+money(s+a-z)+'</b>'}
+  else if(a>0)h+='<br>Quedará en la caja: <b>'+money(s+a)+'</b>';
+ }else if(a>0){var q=r2(s-a);h+='<br>Quedará en la caja: <b class="'+(q<0?'neg':'')+'">'+money(q)+'</b>'+(q<0?' ⚠️ el monto es mayor al saldo':'')}
+ $('f_sal').innerHTML=h;
+}
+function calcDz(){var s=bal(T[ty][2]),p=parseFloat($('f_pct').value)||0;if(s<=0||p<=0){toast('La caja no tiene saldo disponible o falta el porcentaje');return}PCT=p;$('f_amt').value=(Math.round(s*p)/100).toFixed(2);upd()}
+function add(){
+ var a=parseFloat($('f_amt').value),d=$('f_date').value,n=$('f_note').value.trim(),w=$('f_who').value.trim()||(CURRENT_USER?CURRENT_USER.name:'');
+ if(!(a>0)||!d){toast('Escribe una fecha y un monto mayor a 0');return}
+ var nid=function(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6)},ed=!!editId;
+ if(editId){var e0=editId;D=D.filter(function(x){return x.id!==e0&&x.ref!==e0});editId=null}
+ a=r2(a);var id=nid();D.push({id:id,type:ty,date:d,amount:a,note:n,who:w});
+ var msg=ed?'Cambios guardados':'Registro guardado';
+ if(($('f_ad')||{}).checked){var p=parseFloat($('f_pct').value);if(p>0){PCT=p;var z=Math.round(($('f_base').value==='bal'?bal(T[ty][2]):a)*p)/100;if(z>0)D.push({id:nid(),type:ty==='venta'?'diezmov':'diezmo',date:d,amount:z,note:'',who:w,ref:id});if(z>0)msg+=' · diezmo '+money(z)}}
+ save();mes=d.slice(0,7);toast(msg);
+ if(ed){go('hist');return}
+ $('f_amt').value='';$('f_note').value='';opts();
+}
+function edit(id){if(!requirePin())return;var x=D.filter(function(y){return y.id===id})[0];if(!x)return;editId=id;ty=x.type;view='nuevo';render();
+ $('f_date').value=x.date;$('f_amt').value=x.amount;$('f_note').value=x.note;$('f_who').value=x.who||'';
+ if($('f_ad'))$('f_ad').checked=D.some(function(y){return y.ref===id});upd()}
+function vHist(){
+ var l=per(mes).filter(function(x){return !ft||x.type===ft}).reverse();
+ var opt='<option value="">Todos los movimientos</option>';
+ ['A','V','G'].forEach(function(c){opt+='<optgroup label="'+CN[c]+'">'+Object.keys(T).filter(function(k){return T[k][2]===c}).map(function(k){return '<option value="'+k+'"'+(ft===k?' selected':'')+'>'+T[k][0]+'</option>'}).join('')+'</optgroup>'});
+ var h='<div class="card">'+mesSel()+'<label>Ver</label><select onchange="ft=this.value;render()">'+opt+'</select></div>';
+ h+=resDet(per(mes),D.filter(function(x){return x.date.slice(0,7)<=mes}));
+ h+='<div class="card"><b>Movimientos</b>';
+ if(!l.length)h+='<p class="mu">Sin registros.</p>';
+ l.forEach(function(x){h+='<div class="row"><div><span class="dot" style="background:'+CC[T[x.type][2]]+'"></span><b>'+T[x.type][0]+'</b><div class="mu">'+x.date+(dn(x)?' · '+esc(dn(x)):'')+(x.who?' · '+esc(x.who):'')+'</div></div><div style="text-align:right"><b class="'+(T[x.type][1]?'':'neg')+'">'+(T[x.type][1]?'':'−')+money(x.amount)+'</b><br>'+(x.ref||ist(x.type)?'':'<button class="del" onclick="edit(\''+x.id+'\')">Editar</button> ')+'<button class="del" onclick="del(\''+x.id+'\',this)">Borrar</button></div></div>'});
+ return h+'</div>';
+}
+function resDet(l,u){
+ var h='';
+ ['A','V','G'].forEach(function(c){
+  var lc=l.filter(function(x){return T[x.type][2]===c});if(!lc.length)return;
+  h+='<div class="card" style="border-left:6px solid '+CC[c]+'"><b>'+CN[c]+'</b>';
+  var g=groupDet(lc),sec=function(sn,t){var r=g.filter(function(q){return T[q[0]][1]===sn});if(!r.length)return;h+='<div class="cap" style="color:var(--mu)">'+t+'</div>';r.forEach(function(q){h+='<div class="row"><span>'+esc(q[1]||'(sin detalle)')+'<div class="mu">'+T[q[0]][0]+'</div></span><b class="'+(sn?'':'neg')+'">'+(sn?'':'−')+money(q[2])+'</b></div>'})};
+  sec(1,'ENTRADAS');sec(0,'SALIDAS (dinero tomado de esta caja)');
+  var s=cs(u,c);h+='<div class="row"><b>Disponible en la caja</b><b class="'+(s<0?'neg':'')+'">'+money(s)+'</b></div></div>'});
+ return h?'<b style="display:block;margin:4px 0 8px">Resumen por detalle de cada caja</b>'+h:'';
+}
+function del(id,b){
+ if(pend!==id){pend=id;b.textContent='¿Seguro?';setTimeout(function(){pend=null;if(b.isConnected)b.textContent='Borrar'},3000);return}
+ if(!requirePin())return;var q=D.filter(function(y){return y.id===id})[0];if(q&&q.ref&&/^tr[AVG]$/.test(q.type))id=q.ref;D=D.filter(function(x){return x.id!==id&&x.ref!==id});pend=null;save();render();
+}
+function vRep(){
+ return '<div class="card"><b>Reporte mensual</b>'+mesSel()+'<div class="g2"><button onclick="rep(\'x\',mes)">Excel</button><button onclick="rep(\'p\',mes)">PDF</button></div></div>'+
+ '<div class="card"><b>Reporte anual</b><label>Año</label><input type="number" id="anio" value="'+mes.slice(0,4)+'" min="2000" max="2100"><div class="g2"><button onclick="rep(\'x\',$(\'anio\').value)">Excel</button><button onclick="rep(\'p\',$(\'anio\').value)">PDF</button></div></div>'+
+ '<p class="mu">Incluye: saldo de cada caja, detalle de la caja general, resumen por detalle y todos los movimientos.</p>';
+}
+function b64(d){if(typeof d==='string')return btoa(unescape(encodeURIComponent(d)));var u=new Uint8Array(d.buffer||d),s='',i;for(i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)}
+async function dl(name,data){
+ var N=window.NativeApp;
+ if(N&&N.isNative){
+  try{var r=await N.Filesystem.writeFile({path:name,data:b64(data),directory:'CACHE'});await N.Share.share({title:name,url:r.uri,dialogTitle:'Guardar o compartir'})}
+  catch(e){if(!/cancel/i.test((e&&e.message)||''))toast('No se pudo guardar el archivo')}
+  return}
+ var d=null;try{d=window.claude&&await claude.use('downloads')}catch(e){}
+ if(!d){toast('Abre la app desde el navegador para descargar archivos');return}
+ try{await d.save({filename:name,data:data});toast('Archivo guardado')}
+ catch(e){toast(e&&e.code==='declined'?'Cancelado':e&&e.code==='host_unavailable'?'Este visor no guarda archivos; ábrela en Chrome':'No se pudo guardar')}
+}
+function detCaja(l,u){var r=[];['A','V','G'].forEach(function(c){var lc=l.filter(function(x){return T[x.type][2]===c});if(!lc.length)return;
+ r.push([CN[c].toUpperCase(),'','','']);
+ groupDet(lc).forEach(function(g){r.push([T[g[0]][1]?'Entrada':'Salida (tomado de esta caja)',T[g[0]][0],g[1]||'(sin detalle)',(T[g[0]][1]?1:-1)*g[2]])});
+ r.push(['Total entradas','','',tt(l,c,1)],['Total salidas','','',-tt(l,c,0)],['DISPONIBLE EN LA CAJA','','',cs(u,c)],['','','','']);});return r}
+function blk(l,c){var r=[[CN[c].toUpperCase(),'']];Object.keys(T).forEach(function(k){if(T[k][2]===c){var v=sum(l,k);if(v)r.push([T[k][0],T[k][1]?v:-v])}});r.push(['Movimiento del periodo',cs(l,c)],['','']);return r}
+function rep(fmt,p){
+ try{
+ p=String(p);var l=per(p),anual=p.length===4;
+ if(!l.length){toast('No hay registros en ese periodo');return}
+ var pr=D.filter(function(x){return x.date<p}),cj=['A','V','G'],tot=[0,0,0,0];
+ var cajas=cj.map(function(c){var a=cs(pr,c),i=tt(l,c,1),e=tt(l,c,0),f=r2(a+i-e);tot[0]+=a;tot[1]+=i;tot[2]-=e;tot[3]+=f;return [CN[c],a,i,-e,f]});
+ cajas.push(['TOTAL'].concat(tot.map(r2)));
+ var cabC=['Caja','Saldo anterior','Ingresos','Egresos','Saldo final'];
+ var desg=blk(l,'A').concat(blk(l,'V'),blk(l,'G'));
+ var lg=l.filter(function(x){return T[x.type][2]==='G'});
+ var movG=lg.map(function(x){return [x.date,T[x.type][0],dn(x),x.who||'',sg(x)]}).concat([['','','','TOTAL del periodo',cs(l,'G')]]);
+ var pordG=groupDet(lg).map(function(r){return [T[r[0]][0],r[1]||'(sin detalle)',(T[r[0]][1]?1:-1)*r[2]]});
+ var uu=D.filter(function(x){return x.date.slice(0,p.length)<=p}),pord=detCaja(l,uu);
+ var mov=l.map(function(x){return [x.date,CN[T[x.type][2]],T[x.type][0],dn(x),x.who||'',sg(x)]});
+ var keys=Object.keys(T),mes5=null,mesT=null;
+ if(anual){mes5=[];mesT=[];for(var m=1;m<=12;m++){var pm=p+'-'+(m<10?'0':'')+m,lm=per(pm),a=cs(lm,'A'),v=cs(lm,'V'),g=cs(lm,'G');mes5.push([pm,a,v,g,r2(a+v+g)]);mesT.push([pm].concat(keys.map(function(k){return sum(lm,k)})))}}
+ var cab5=['Mes','Ofrendas del día','Ventas','General','Total del mes'];
+ var cabT=['Mes'].concat(keys.map(function(k){return CS[T[k][2]]+': '+T[k][0]}));
+ var nombre='Control-de-Ofrendas-'+p;
+ if(fmt==='x'){
+  var wb=XLSX.utils.book_new(),ad=function(n,a){XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(a),n)};
+  ad('Resumen',[['Control de Ofrendas — '+p+' (Quetzales)'],[],['SALDO QUE QUEDA EN CADA CAJA'],cabC].concat(cajas,[[],['DESGLOSE POR CAJA']],desg));
+  ad('Caja general',[['CAJA GENERAL — movimientos de '+p],['Fecha','Tipo','Detalle','Responsable','Monto Q']].concat(movG,[[],['Resumen por detalle'],['Tipo','Detalle','Monto Q']],pordG));
+  ad('Por detalle',[['Movimiento','Tipo','Detalle','Monto Q']].concat(pord));
+  ad('Movimientos',[['Fecha','Caja','Tipo','Detalle','Responsable','Monto Q']].concat(mov));
+  if(mes5){ad('Por mes',[cab5].concat(mes5));ad('Por tipo y mes',[cabT].concat(mesT))}
+  dl(nombre+'.xlsx',XLSX.write(wb,{bookType:'xlsx',type:'array'}));
+ }else{
+  var doc=new window.jspdf.jsPDF(),hs={fillColor:[46,125,50]};
+  doc.setFontSize(16);doc.text('Control de Ofrendas — '+(anual?'Reporte anual ':'Reporte mensual ')+p,14,16);
+  var fm=function(r){return r.map(function(c){return typeof c==='number'?money(c):c})};
+  var tb=function(t,h,b,fs){var y=doc.lastAutoTable?doc.lastAutoTable.finalY+10:26;if(y>250){doc.addPage();y=18}doc.setFontSize(11);doc.text(t,14,y);doc.autoTable({startY:y+3,head:[h],body:b.map(fm),styles:{fontSize:fs||9},headStyles:hs})};
+  tb('Saldo que queda en cada caja (Q)',cabC,cajas);
+  tb('Desglose por caja',['Concepto','Monto'],desg);
+  tb('Detalle de la caja general',['Fecha','Tipo','Detalle','Responsable','Monto'],movG,8);
+  tb('Caja general por detalle',['Tipo','Detalle','Monto'],pordG);
+  if(mes5)tb('Resumen por mes',cab5,mes5,8);
+  tb('Resumen por detalle de cada caja',['Movimiento','Tipo','Detalle','Monto'],pord,8);
+  tb('Todos los movimientos',['Fecha','Caja','Tipo','Detalle','Responsable','Monto'],mov,7);
+  dl(nombre+'.pdf',doc.output('arraybuffer'));
+ }
+ }catch(e){toast('No se pudo crear el reporte. Revisa tu conexión e intenta de nuevo')}
+}
+function vResp(){
+ return '<div class="card"><b>Respaldo</b><p class="mu">Tus datos se guardan en este teléfono. Haz un respaldo seguido, y antes de cambiar de celular.</p>'+
+ '<button onclick="bk()">Guardar respaldo (archivo)</button><label>Restaurar desde un archivo de respaldo</label><input type="file" accept=".json,application/json" onchange="rs(this)">'+
+ '<p class="mu">Se reemplazan los datos actuales por los del respaldo.</p></div>'+
+ '<div class="card"><b>Compartir por texto</b><p class="mu">Copia el código y envíalo (WhatsApp, correo). En el otro teléfono, pégalo y restaura.</p>'+
+ '<button class="s" onclick="cp()">Copiar código de respaldo</button><label>Pegar código para restaurar</label><textarea id="code"></textarea><button class="s" onclick="rc()">Restaurar desde código</button></div>'+
+ '<div class="card"><b>Usuarios y permisos</b><p class="mu">Usuario actual: '+esc(CURRENT_USER?CURRENT_USER.name:'Sin sesión')+' · '+(CURRENT_USER&&CURRENT_USER.role==='admin'?'Administrador':'Encargado')+'</p><button class="s" onclick="addStaff()">Agregar encargado</button>'+USERS.map(function(u){return '<div class="row"><span>'+esc(u.name)+' · '+(u.role==='admin'?'Administrador':'Encargado')+' · '+(u.active===false?'Inactivo':'Activo')+'</span>'+(u.role==='admin'?'':'<button class="del" onclick="toggleStaff(\''+u.id+'\')">'+(u.active===false?'Activar':'Desactivar')+'</button>')+'</div>'}).join('')+'</div>'+
+ '<div class="card"><b>Cierre mensual</b><p class="mu">Guarda una fotografía del resumen del mes. El cierre no borra ni bloquea los movimientos originales.</p><button onclick="closeMonth()">Guardar cierre del mes</button>'+ (CLOSES.length?CLOSES.slice().sort(function(a,b){return b.month.localeCompare(a.month)}).map(function(c){return '<div class="row"><span><b>'+c.month+'</b><div class="mu">Cerrado por '+esc(c.by)+' · '+c.count+' movimientos · '+new Date(c.closedAt).toLocaleDateString()+'</div><div class="mu">Ofrendas '+money(c.balances.A)+' · Ventas '+money(c.balances.V)+' · General '+money(c.balances.G)+'</div></span><button class="del" onclick="reopenMonth(\''+c.id+'\')">Quitar cierre</button></div>'}).join(''):'<p class="mu">Todavía no hay cierres guardados.</p>')+'</div>'+
+ '<p class="mu">Registros guardados: '+D.length+'</p>'+(localStorage.getItem('ofr_prev')?'<button class="s" onclick="undo()">Deshacer la última restauración</button>':'');
+}
+function pack(){return JSON.stringify({app:'control-de-ofrendas',v:4,fecha:new Date().toISOString(),pct:PCT,datos:D,cierres:CLOSES})}
+function bk(){dl('respaldo-ofrendas-'+today()+'.json',pack())}
+function load(txt){
+ try{var o=JSON.parse(txt);if(o.app!=='control-de-ofrendas'||!Array.isArray(o.datos))throw 0;
+  var n2=o.datos.filter(function(x){return x&&T[x.type]&&typeof x.amount==='number'&&/^\d{4}-\d{2}-\d{2}$/.test(x.date)}).map(function(x){var y={id:String(x.id||Math.random().toString(36).slice(2)),type:x.type,date:x.date,amount:x.amount,note:String(x.note||''),who:String(x.who||'')};if(x.ref)y.ref=String(x.ref);return y});
+  if(D.length){try{localStorage.setItem('ofr_prev',JSON.stringify(D))}catch(e){}}
+  D=n2;if(typeof o.pct==='number'&&isFinite(o.pct)&&o.pct>=0&&o.pct<=100)PCT=o.pct;if(Array.isArray(o.cierres))CLOSES=o.cierres.filter(function(c){return c&&/^\d{4}-(0[1-9]|1[0-2])$/.test(c.month||'')&&c.balances});save();toast('Restaurado: '+D.length+' registros');render()}
+ catch(e){toast('El respaldo no es válido')}
+}
+function undo(){try{D=JSON.parse(localStorage.getItem('ofr_prev')||'[]');localStorage.removeItem('ofr_prev');save();toast('Datos anteriores recuperados');render()}catch(e){toast('No se pudo deshacer')}}
+function rs(i){var f=i.files[0];if(!f)return;var r=new FileReader();r.onload=function(){load(r.result)};r.readAsText(f)}
+function rc(){load($('code').value.trim())}
+function cp(){
+ var s=pack();
+ if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(s).then(function(){toast('Código copiado')},fb)}else fb();
+ function fb(){var t=$('code');t.value=s;t.select();toast('Copia el texto que apareció abajo')}
+}
+securityStart();
+</script>
+</body>
+</html>
